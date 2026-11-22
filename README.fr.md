@@ -2,6 +2,8 @@
 
 Un piano de 88 touches dans le navigateur, avec un piano à queue échantillonné, plusieurs autres sons, et la lecture des partitions MusicXML et MuseScore. Le son **Sodor Grand** joue des enregistrements d'un vrai piano à queue ; les autres sons sont synthétisés en temps réel par la Web Audio API.
 
+![Sodor Piano joue une partition : la partition gravée défile au-dessus du clavier, et les touches de l'accord joué s'allument](docs/capture.webp)
+
 La documentation technique (installation, déploiement, tests, intégration) est en anglais, dans [README.md](README.md).
 
 ## Fonctionnalités

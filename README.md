@@ -2,6 +2,8 @@
 
 A browser-based 88-key piano synthesizer with a realistic sampled grand piano, multiple sound presets, and playback of MusicXML and MuseScore scores. The **Sodor Grand** preset plays real recorded grand-piano samples; the other presets are generated in real time using the Web Audio API.
 
+![Sodor Piano playing a score: the engraved score scrolls above the keyboard, and the keys of the chord being played light up](docs/capture.webp)
+
 ## Features
 
 - Full 88-key piano keyboard (A0 to C8)

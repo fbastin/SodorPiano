@@ -1,4 +1,10 @@
 <?php
+// La capture d'écran du README, sous le bouton de lancement.
+$page_meta = '<style>
+.sp-capture { margin: 1.5rem 0 2rem; }
+.sp-capture img { display: block; width: 100%; max-width: 1100px; height: auto;
+    border-radius: 12px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25); }
+</style>';
 include '../header.php';
 
 // Cette page travaille directement avec le clone du dépôt GitHub
@@ -24,6 +30,7 @@ if (is_readable($gitConfig)) {
 // bien qu'aucune traduction n'est à tenir à jour ici.
 $en = $lang === 'en';
 $intro = '';
+$capture = null;
 $features = array();
 $readme = $repoDir . '/README.md';
 if (!$en && is_readable($repoDir . '/README.fr.md')) {
@@ -39,6 +46,12 @@ if (is_readable($readme)) {
             continue;
         }
         $trim = trim($line);
+        // La première image de l'introduction : ![texte](chemin du dépôt).
+        if ($capture === null && $section === ''
+            && preg_match('/^!\[([^\]]*)\]\(([^)\s]+)\)$/', $trim, $m)) {
+            $capture = array('alt' => $m[1], 'src' => $m[2]);
+            continue;
+        }
         if ($intro === '' && $section === '' && $trim !== '') {
             $intro = $trim; // premier paragraphe sous le titre
         }
@@ -74,6 +87,16 @@ function markdown_inline($text, $repoUrl) {
 <p>
 <a class="button" href="index.html"><?= $en ? 'Open the piano' : 'Lancer l\'application' ?> &rarr;</a>
 </p>
+
+<?php
+// L'image est servie depuis le clone, comme le reste ; son adresse change
+// avec elle, pour qu'un navigateur ne garde pas l'ancienne.
+if ($capture !== null && !preg_match('#^(https?:)?//|\.\.#', $capture['src']) && is_file($repoDir . '/' . $capture['src'])):
+    $src = $capture['src'] . '?v=' . filemtime($repoDir . '/' . $capture['src']); ?>
+<figure class="sp-capture">
+<a href="index.html"><img src="<?= htmlspecialchars($src) ?>" alt="<?= htmlspecialchars($capture['alt']) ?>" width="1600" height="1000" loading="lazy"></a>
+</figure>
+<?php endif; ?>
 
 <?php if (!empty($features)): ?>
 <h2><?= $en ? 'Features' : 'Fonctionnalités' ?></h2>
