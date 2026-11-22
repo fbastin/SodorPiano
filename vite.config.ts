@@ -10,10 +10,15 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     assetsInlineLimit: 0,
-    // The entry is named `index` whatever the page is called.
     rollupOptions: {
-      input: { index: 'index.src.html' },
+      // The entry is named `index` whatever the page is called. `embed` is
+      // Sodor Piano for other pages (src/embed.ts): its exports are kept, and
+      // its name does not change from one build to the next, so that a page
+      // can import it.
+      input: { index: 'index.src.html', embed: 'src/embed.ts' },
+      preserveEntrySignatures: 'exports-only',
       output: {
+        entryFileNames: chunk => chunk.name === 'embed' ? 'assets/sodor-embed.js' : 'assets/[name]-[hash].js',
         // The engraver bundles third-party code: point to its licenses,
         // published next to it by `npm run deploy`.
         banner: chunk => chunk.name === 'notation'

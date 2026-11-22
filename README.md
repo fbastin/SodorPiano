@@ -114,6 +114,28 @@ piano.playScore();
 
 Other public methods: `loadMusicXml(text)`, `stopScore()`, `playNote(keyIndex, duration, velocity)` (key 0 is A0, 87 is C8), `setSoundType(type)` and `setPedal(down)`.
 
+### Sound and a small keyboard, without a build
+
+A page that only needs the sound and a few octaves of keys can import the built module `assets/sodor-embed.js` (from `src/embed.ts`), whose name does not change from one build to the next. It exports the sound engine, `PianoAudio`, and `MiniKeyboard`, keys that light up and can be played:
+
+```js
+import { PianoAudio, MiniKeyboard } from '/SodorPiano/assets/sodor-embed.js';
+
+const audio = new PianoAudio();
+const keys = new MiniKeyboard(document.getElementById('keys'), {
+  low: 60, high: 83,            // MIDI notes, widened to whole octaves (C to B)
+  labels: 'en',                 // or 'fr' (do, ré, mi… with middle C as do3), or 'none'
+  onPress: note => audio.playNote(note - 21, 'grand', 1.2, 0.75),
+});
+
+await audio.preloadGrand([{ keyIndex: 60 - 21 }]);   // fetch the samples first
+const t = audio.currentTime;
+audio.playNote(60 - 21, 'grand', 1, 0.7, t + 0.1);  // middle C, scheduled on the audio clock
+keys.press(60);                                      // light it; keys.release(60) turns it off
+```
+
+The samples are fetched from `/SodorPiano/assets/samples/`. Call `audio.currentTime` or `preloadGrand` in the click or tap that starts the sound: browsers only let a page start audio from a user gesture. The interactive music theory lessons of slashbin.net (`/musique/lecon.php`) play their examples this way.
+
 ## Project structure
 
 ```
@@ -132,9 +154,12 @@ src/
     piano-vanilla.ts      Self-contained piano UI component
     staff.ts              Simple scrolling grand staff (canvas)
     notation.ts           Full-score view (OpenSheetMusicDisplay), loaded on demand
+    mini-keyboard.ts      A few octaves of keys for other pages (see embed.ts)
   types.ts                Shared type definitions
   main.ts                 Application entry point
   index.ts                Library barrel export
+  embed.ts                Sound engine and small keyboard for other pages, built as
+                          assets/sodor-embed.js
 index.src.html            Source page (Vite entry)
 index.php                 Presentation page on slashbin.net, drawn from README.md
                           (English) or README.fr.md (French)

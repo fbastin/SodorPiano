@@ -1,0 +1,19 @@
+import{P as g}from"./audio-VvNEnmob.js";const b=[0,2,4,5,7,9,11],h={fr:["do","do♯","ré","ré♯","mi","fa","fa♯","sol","sol♯","la","la♯","si"],en:["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"]},c="sodor-mini-keyboard-style",k=`
+.smk { position: relative; display: flex; height: 100%; min-height: 64px; user-select: none;
+  -webkit-user-select: none; touch-action: manipulation; }
+.smk-white { flex: 1; position: relative; border: 1px solid rgba(148,163,184,0.7); border-top: 0;
+  border-radius: 0 0 5px 5px; background: #f8f8f2; cursor: pointer; padding: 0; margin: 0;
+  box-shadow: inset 0 -3px 4px rgba(0,0,0,0.08); transition: background 0.08s; font: inherit; }
+.smk-white + .smk-white { border-left: 0; }
+.smk-black { position: absolute; top: 0; height: 60%; z-index: 2; border: 0; padding: 0;
+  border-radius: 0 0 4px 4px; cursor: pointer; background: linear-gradient(to bottom, #333, #222, #111);
+  box-shadow: 1px 3px 5px rgba(0,0,0,0.5); transition: background 0.08s; }
+.smk-white.smk-on { background: var(--smk-white-on, #fce7f3);
+  box-shadow: inset 0 -2px 3px rgba(219,39,119,0.2); }
+.smk-black.smk-on { background: var(--smk-black-on, linear-gradient(to bottom, #f472b6, #ec4899, #be185d));
+  box-shadow: 0 0 10px rgba(236,72,153,0.7); }
+.smk-white:focus-visible, .smk-black:focus-visible { outline: 2px solid #2563eb; outline-offset: -3px; }
+.smk-label { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; pointer-events: none;
+  font-size: 10px; line-height: 1; color: #475569; }
+.smk-c .smk-label { font-weight: 700; color: #0f172a; }
+`;function d(a,e){return Math.floor(a/12)-(e==="fr"?2:1)}function m(a){return b.includes((a%12+12)%12)}class p{constructor(e,s={}){if(this.keys=new Map,this.lit=new Map,this.low=48,this.high=83,!document.getElementById(c)){const n=document.createElement("style");n.id=c,n.textContent=k,document.head.appendChild(n)}this.labels=s.labels??"none",this.onPress=s.onPress,this.element=document.createElement("div"),this.element.className="smk",this.element.setAttribute("role","group"),e.appendChild(this.element),this.setRange(s.low??48,s.high??83)}setRange(e,s){const n=Math.max(21,Math.floor(Math.min(e,s)/12)*12),t=Math.min(108,Math.floor(Math.max(e,s)/12)*12+11);n===this.low&&t===this.high&&this.keys.size||(this.low=n,this.high=t,this.render())}get range(){return[this.low,this.high]}press(e){var s;this.lit.set(e,(this.lit.get(e)??0)+1),(s=this.keys.get(e))==null||s.classList.add("smk-on")}release(e){var n;const s=(this.lit.get(e)??0)-1;if(s>0){this.lit.set(e,s);return}this.lit.delete(e),(n=this.keys.get(e))==null||n.classList.remove("smk-on")}releaseAll(){this.lit.clear(),this.keys.forEach(e=>e.classList.remove("smk-on"))}name(e){if(this.labels==="none")return"";const s=(e%12+12)%12;return h[this.labels][s]+(s===0?d(e,this.labels):"")}render(){this.element.innerHTML="",this.keys.clear();const e=[];for(let t=this.low;t<=this.high;t++)m(t)&&e.push(t);const s=100/e.length*.6,n=this.labels==="fr"?"Touche":"Key";for(let t=this.low;t<=this.high;t++){const i=document.createElement("button");i.type="button",i.dataset.note=String(t);const r=this.labels==="en"?"en":"fr";if(i.setAttribute("aria-label",`${n} ${h[r][t%12]}${d(t,r)}`),m(t)){if(i.className="smk-white"+(t%12===0?" smk-c":""),this.labels!=="none"){const o=document.createElement("span");o.className="smk-label",o.textContent=this.name(t),i.appendChild(o)}}else{i.className="smk-black";const o=e.filter(l=>l<t).length;i.style.left=`${o/e.length*100-s/2}%`,i.style.width=`${s}%`}this.lit.has(t)&&i.classList.add("smk-on"),i.addEventListener("pointerdown",o=>{var l;o.preventDefault(),(l=this.onPress)==null||l.call(this,t)}),i.addEventListener("keydown",o=>{var l;(o.key==="Enter"||o.key===" ")&&(o.preventDefault(),(l=this.onPress)==null||l.call(this,t))}),this.keys.set(t,i),this.element.appendChild(i)}}}export{p as MiniKeyboard,g as PianoAudio};
