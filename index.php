@@ -5,6 +5,11 @@ $page_meta = '<style>
 .sp-capture img { display: block; width: 100%; max-width: 1100px; height: auto;
     border-radius: 12px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25); }
 </style>';
+// La description, pour les moteurs et les aperçus de lien (header.php la place dans <head>).
+require_once __DIR__ . '/../includes/i18n.php';
+$page_description = $lang === 'en'
+    ? 'Sodor Piano Studio: a browser-based 88-key piano, with a sampled grand piano, six sound presets and playback of MusicXML and MuseScore scores.'
+    : 'Sodor Piano Studio : un piano de 88 touches dans le navigateur, avec un piano à queue échantillonné, six sons et la lecture de partitions MusicXML et MuseScore.';
 include '../header.php';
 
 // Cette page travaille directement avec le clone du dépôt GitHub
