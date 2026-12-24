@@ -18,6 +18,7 @@ La documentation technique (installation, déploiement, tests, intégration) est
 - Une partition peut s'ouvrir depuis un lien : `index.html?score=/chemin/vers/morceau.mscz` la charge, prête à jouer (fichiers du même site uniquement)
 - Réglages du volume, du tempo (de 0,25× à 2×) et de la pédale ; une touche frappée près de son bord sonne plus fort qu'une touche effleurée en haut
 - Jeu à la souris et au toucher
+- Jeu depuis un clavier MIDI ou un piano numérique, avec la vélocité et la pédale (Chrome, Edge et Firefox) : cliquer sur **Connect MIDI**
 - Pour d'autres pages, un module (`assets/sodor-embed.js`) donne le son du piano et un petit clavier qui s'allume : les leçons interactives de théorie musicale de slashbin.net jouent ainsi leurs exemples
 
 ## Licence

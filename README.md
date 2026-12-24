@@ -16,6 +16,17 @@ A browser-based 88-key piano synthesizer with a realistic sampled grand piano, m
 - A score can be opened from a link: `index.html?score=/path/to/piece.mscz` loads it, ready to play (files on the same site only)
 - Volume, tempo (0.25× to 2×) and sustain pedal controls; a key struck near its front sounds louder than one grazed at the top
 - Touch and mouse input support
+- Live playing from a MIDI keyboard or digital piano, with velocity and sustain pedal (Chrome, Edge and Firefox)
+
+## Playing from a MIDI keyboard
+
+1. Connect the keyboard to the computer with a USB cable.
+2. Open the page in Chrome, Edge or Firefox (Safari does not support Web MIDI), served over HTTPS or from `localhost`.
+3. Click **Connect MIDI** and accept the permission request. The status bar shows the name of the keyboard, and *loading sounds* while the piano samples are fetched: until then, some notes may be late or missing.
+
+Keyboards can be plugged in and unplugged at any time, and several can be played together. MIDI channel 10 (drum pads and rhythms) is ignored. The sustain pedal is either up or down: there is no half-pedaling. Velocity acts on Sodor Grand only; the synthesized presets have a fixed level.
+
+A digital piano also plays its own sound. To hear Sodor Piano alone, turn its *Local Control* off. On a Yamaha P-225, hold [METRONOME] and [RHYTHM] and press the B3 key; do the same to turn it back on.
 
 ## Finding scores
 
@@ -92,6 +103,7 @@ The tests check SodorPiano against MuseScore itself, on scores from MuseScore's 
 - **Repeats and jumps**: the 69 scores of `src/engraving/tests/repeat_data`, with the order in which MuseScore plays their measures (`repeat_tests.cpp`). 66 match; the 3 others, jumps landing inside a first ending, are marked as known differences.
 - **Dynamics, articulations and pedal**: MuseScore's MIDI export of four scores (`src/importexport/midi/tests/midiexport_data`), and the velocities it gives under six hairpins (`midirenderer_tests.cpp`).
 - **Files**: MuseScore's demo scores (formats 2 and 3), MuseScore 4 archives, the spelling of notes, and the MuseScore → MusicXML conversion used by the full-score view (same notes after a round trip).
+- **MIDI input**: the messages of a simulated keyboard, and its connection (plugging, unplugging, permission refused, keyboard in use).
 - **MusicXML and playback order**: scores and repeat structures written in the tests themselves (repeats, voltas, nested repeats, D.C. and D.S., dynamics, pedal, articulations, `.mxl` files).
 
 Before the tests run, `scripts/fetch-fixtures.mjs` downloads the MuseScore files they need (1.3 MB) from a fixed commit of [MuseScore's repository](https://github.com/musescore/MuseScore), into `test/fixtures/`. They are MuseScore's, under GPL-3.0: they are kept out of version control and never bundled.
@@ -114,7 +126,7 @@ await piano.loadScoreFile(await (await fetch('song.mscz')).blob());
 piano.playScore();
 ```
 
-Other public methods: `loadMusicXml(text)`, `stopScore()`, `playNote(keyIndex, duration, velocity)` (key 0 is A0, 87 is C8), `setSoundType(type)` and `setPedal(down)`.
+Other public methods: `loadMusicXml(text)`, `stopScore()`, `playNote(keyIndex, duration, velocity)` (key 0 is A0, 87 is C8), `noteOn(keyIndex, velocity)` and `noteOff(keyIndex)` for a key held for a time not known in advance, `setSoundType(type)`, `setPedal(down)`, `connectMidi()` (from a click) and `disconnectMidi()`.
 
 ### Sound and a small keyboard, without a build
 
@@ -144,6 +156,7 @@ The samples are fetched from `/SodorPiano/assets/samples/`. Call `audio.currentT
 src/
   core/
     audio.ts              Audio engine (Web Audio API): sampled grand, synthesized presets, reverb
+    midi.ts               MIDI keyboard input (Web MIDI API)
     parser.ts             MusicXML parser
     mscx.ts               MuseScore (.mscx) parser
     mscx-to-musicxml.ts   MuseScore → MusicXML conversion, for the full-score view

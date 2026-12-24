@@ -89,12 +89,22 @@ export const SOUND_PRESETS: Record<SoundType, SoundPreset> = {
   }
 };
 
+// A key being played, shared with the voice it sounds: a key can go up while
+// its sample is still loading, before the voice exists.
+interface PlayedKey {
+  upTime: number;   // Infinity while the key is held
+}
+
 interface ActiveVoice {
   keyIndex: number;
+  key: PlayedKey;
+  // Time constant of the damper once the key and the pedal are up; Infinity
+  // for a string that has none.
+  release: number;
   gainNode: GainNode;
-  // Sampled notes end through a separate gain, the damper, so that damping
-  // never has to undo the note's own envelope — which may be scheduled in
-  // the future.
+  // Sampled and held notes end through a separate gain, the damper, so that
+  // damping never has to undo the note's own envelope — which may be scheduled
+  // in the future.
   damper?: GainNode;
   // A source accepts a single stop(): once scheduled, only the damper gain
   // can end the sound earlier.
@@ -118,6 +128,9 @@ const FIRST_UNDAMPED_KEY = 69;
 // heavy bass strings.
 const damperTime = (keyIndex: number) => keyIndex < 24 ? 0.15 : keyIndex < 48 ? 0.09 : 0.06;
 
+// How many time constants a damper takes to reach silence: exp(-9) is about -80 dB.
+const DAMPER_FALL = 9;
+
 // Velocity layers of the samples, and the velocity each was recorded at.
 const LAYERS: { name: 'p' | 'm' | 'f'; below: number; reference: number }[] = [
   { name: 'p', below: 0.42, reference: 0.3 },
@@ -132,6 +145,7 @@ export class PianoAudio {
   private reverb: ConvolverNode | null = null;
   private _volume = 0.8;
   private activeVoices: ActiveVoice[] = [];
+  private heldKeys = new Map<number, PlayedKey>();
   private readonly maxPolyphony = 64;
   private _pedalDown = false;
   private resonanceInput: GainNode | null = null;
@@ -271,6 +285,18 @@ export class PianoAudio {
     await Promise.allSettled([...files].map(f => this.loadSample(ctx, f)));
   }
 
+  /**
+   * Loads every sample, for a keyboard about to be played live: the middle
+   * of the keyboard and the middle dynamics first.
+   */
+  async preloadKeyboard() {
+    const middle = 43;
+    const keys = Array.from({ length: 88 }, (_, i) => i)
+      .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    const [p, m, f] = LAYERS.map(l => l.reference);
+    await this.preloadGrand([m, p, f].flatMap(velocity => keys.map(keyIndex => ({ keyIndex, velocity }))));
+  }
+
   private dampVoice(voice: ActiveVoice, when: number, timeConstant = 0.012) {
     if (voice.damper) {
       // A note scheduled but not started yet is simply cut off from the output.
@@ -279,10 +305,10 @@ export class PianoAudio {
         voice.stopTime = when;
         return;
       }
-      // An exponential ramp down to -80 dB (about 9 time constants). Plain
-      // ramps rather than setTargetAtTime, whose handling varies between
-      // implementations; the level at `when` is therefore computed here.
-      const end = when + timeConstant * 9;
+      // An exponential ramp down to -80 dB. Plain ramps rather than
+      // setTargetAtTime, whose handling varies between implementations; the
+      // level at `when` is therefore computed here.
+      const end = when + timeConstant * DAMPER_FALL;
       const prior = voice.damping;
       if (prior && prior.at <= when && prior.end <= end) return;   // already falling faster
       const from = !prior || when <= prior.at ? 1
@@ -293,7 +319,7 @@ export class PianoAudio {
       voice.damper.gain.exponentialRampToValueAtTime(SILENT, end);
       voice.damping = { from, at: when, end };
       if (!voice.stopScheduled) {
-        voice.sources.forEach(s => { try { s.stop(end); } catch (_) {} });
+        [...voice.sources, ...voice.oscillators].forEach(s => { try { s.stop(end); } catch (_) {} });
         voice.stopScheduled = true;
       }
       voice.stopTime = Math.min(voice.stopTime, end);
@@ -306,6 +332,12 @@ export class PianoAudio {
     voice.gainNode.gain.exponentialRampToValueAtTime(0.0001, when + fadeOut);
     voice.oscillators.forEach(o => { try { o.stop(when + fadeOut + 0.01); } catch (_) {} });
     voice.sources.forEach(s => { try { s.stop(when + fadeOut + 0.01); } catch (_) {} });
+    voice.stopTime = Math.min(voice.stopTime, when + fadeOut);
+  }
+
+  // The key and the pedal are up: the damper falls, if the string has one.
+  private releaseVoice(voice: ActiveVoice, when: number) {
+    if (voice.release !== Infinity) this.dampVoice(voice, when, voice.release);
   }
 
   dampAll() {
@@ -318,15 +350,11 @@ export class PianoAudio {
   setPedal(down: boolean) {
     if (down === this._pedalDown) return;
     this._pedalDown = down;
-    if (!this.ctx) return;
+    // Pressing the pedal sustains whatever is already ringing — nothing to damp.
+    if (!this.ctx || down) return;
+    // The dampers fall back, except where a key still holds one off its string.
     const now = this.ctx.currentTime;
-    if (down) {
-      // Pressing the pedal sustains whatever is already ringing — nothing to damp.
-    } else {
-      const released = [...this.activeVoices];
-      this.activeVoices = [];
-      released.forEach(v => this.dampVoice(v, now));
-    }
+    this.activeVoices.filter(v => v.key.upTime <= now).forEach(v => this.releaseVoice(v, now));
   }
 
   private initResonance(ctx: AudioContext) {
@@ -396,10 +424,39 @@ export class PianoAudio {
     const ctx = this.initCtx();
     const start = Math.max(when ?? 0, ctx.currentTime);
     this.managePolyphony(ctx, keyIndex, start);
+    // A note played at once has no release event: it rings out naturally,
+    // unless the pedal goes up. A scheduled one holds its key for its duration.
+    const ringOut = when === undefined && duration >= 2.0;
+    const key = { upTime: when === undefined ? start : start + duration };
+    this.startNote(ctx, keyIndex, soundType, duration, velocity, start, ringOut, key);
+  }
+
+  /** Presses a key: the note sounds until `noteOff`, or longer with the pedal. */
+  noteOn(keyIndex: number, soundType: SoundType = 'grand', velocity = 0.9) {
+    const ctx = this.initCtx();
+    this.noteOff(keyIndex);
+    this.managePolyphony(ctx, keyIndex);
+    const key = { upTime: Infinity };
+    this.heldKeys.set(keyIndex, key);
+    this.startNote(ctx, keyIndex, soundType, Infinity, velocity, ctx.currentTime, true, key);
+  }
+
+  /** Releases a key pressed with `noteOn`. */
+  noteOff(keyIndex: number) {
+    const key = this.heldKeys.get(keyIndex);
+    if (!key || !this.ctx) return;
+    this.heldKeys.delete(keyIndex);
+    const now = this.ctx.currentTime;
+    key.upTime = now;
+    if (this._pedalDown) return;
+    this.activeVoices.filter(v => v.key === key).forEach(v => this.releaseVoice(v, now));
+  }
+
+  // An infinite `duration` is a key held for a time not known yet.
+  private startNote(ctx: AudioContext, keyIndex: number, soundType: SoundType, duration: number,
+                    velocity: number, start: number, ringOut: boolean, key: PlayedKey) {
     if (soundType === 'grand') {
-      // A key played by hand has no release event: it rings out naturally.
-      const ringOut = when === undefined && duration >= 2.0;
-      this.playGrandPiano(ctx, keyIndex, duration, velocity, start, ringOut).catch(err =>
+      this.playGrandPiano(ctx, keyIndex, duration, velocity, start, ringOut, key).catch(err =>
         console.error('[SodorPiano] grand note error:', err)
       );
       return;
@@ -409,8 +466,17 @@ export class PianoAudio {
     const now = start;
     const freq = this.getFrequency(keyIndex);
     const hasPerOscEnvelope = !!preset.decayRates;
+    const held = duration === Infinity;
+    let stopTime = now + duration + preset.release;
 
     const masterGain = ctx.createGain();
+    let damper: GainNode | undefined;
+    let output: AudioNode = masterGain;
+    if (held) {
+      damper = ctx.createGain();
+      masterGain.connect(damper);
+      output = damper;
+    }
 
     if (preset.filterType) {
       const filter = ctx.createBiquadFilter();
@@ -419,21 +485,29 @@ export class PianoAudio {
       if (preset.filterEndFreq) {
         filter.frequency.exponentialRampToValueAtTime(preset.filterEndFreq, now + preset.decay);
       }
-      masterGain.connect(filter);
+      output.connect(filter);
       filter.connect(this.output);
     } else {
-      masterGain.connect(this.output);
+      output.connect(this.output);
     }
 
     if (hasPerOscEnvelope) {
       masterGain.gain.setValueAtTime(1.0, now);
-      masterGain.gain.setValueAtTime(1.0, now + duration);
-      masterGain.gain.exponentialRampToValueAtTime(0.001, now + duration + preset.release);
+      if (!held) {
+        masterGain.gain.setValueAtTime(1.0, now + duration);
+        masterGain.gain.exponentialRampToValueAtTime(0.001, stopTime);
+      }
     } else {
       masterGain.gain.setValueAtTime(0, now);
       masterGain.gain.linearRampToValueAtTime(0.4, now + preset.attack);
       masterGain.gain.exponentialRampToValueAtTime(preset.sustain * 0.4, now + preset.attack + preset.decay);
-      masterGain.gain.exponentialRampToValueAtTime(0.001, now + duration + preset.release);
+      if (!held) {
+        masterGain.gain.exponentialRampToValueAtTime(0.001, stopTime);
+      } else if (preset.sustain < 0.05) {
+        // Struck sounds (the bell) die away by themselves, even with the key held.
+        stopTime = now + preset.attack + preset.decay * 2;
+        masterGain.gain.exponentialRampToValueAtTime(SILENT, stopTime);
+      }
     }
 
     if (preset.hammerNoise && preset.hammerNoise > 0) {
@@ -483,7 +557,7 @@ export class PianoAudio {
         oscGain.gain.setValueAtTime(0, now);
         oscGain.gain.linearRampToValueAtTime(peakGain, now + preset.attack);
         oscGain.gain.exponentialRampToValueAtTime(sustainGain, now + preset.attack + preset.decay / rate);
-        oscGain.gain.exponentialRampToValueAtTime(0.0001, now + duration + preset.release);
+        if (!held) oscGain.gain.exponentialRampToValueAtTime(0.0001, stopTime);
       } else {
         oscGain.gain.setValueAtTime(preset.gains[i], now);
       }
@@ -492,15 +566,19 @@ export class PianoAudio {
       oscGain.connect(masterGain);
 
       osc.start(now);
-      osc.stop(now + duration + preset.release);
+      if (stopTime !== Infinity) osc.stop(stopTime);
       oscillators.push(osc);
     });
 
     this.activeVoices.push({
       keyIndex,
+      key,
+      release: preset.release / DAMPER_FALL,
       gainNode: masterGain,
+      damper,
+      stopScheduled: stopTime !== Infinity,
       startTime: now,
-      stopTime: now + duration + preset.release,
+      stopTime,
       oscillators,
       sources: [],
     });
@@ -516,19 +594,23 @@ export class PianoAudio {
   }
 
   private async playGrandPiano(ctx: AudioContext, keyIndex: number, duration: number,
-                               velocity: number, when: number, ringOut: boolean) {
+                               velocity: number, when: number, ringOut: boolean, key: PlayedKey) {
     if (!this.ctx || this.ctx.state === 'closed') return;
     const nodeCtx = this.ctx;
 
     const vel = Math.max(0.05, Math.min(1, velocity));
     const { file, rate, layer } = this.grandSample(keyIndex, vel);
 
-    let buffer: AudioBuffer;
+    let buffer: AudioBuffer | null = null;
     try {
       buffer = await this.loadSample(nodeCtx, file);
     } catch (err) {
       console.error('[SodorPiano] failed to load sample', file, err);
-      this.playGrandSynthFallback(nodeCtx, keyIndex, duration, vel);
+    }
+    // A key already released when its sample arrives is not played after the fact.
+    if (duration === Infinity && key.upTime !== Infinity && !this._pedalDown) return;
+    if (!buffer) {
+      this.playGrandSynthFallback(nodeCtx, keyIndex, duration, vel, key);
       return;
     }
 
@@ -577,6 +659,8 @@ export class PianoAudio {
     const naturalEnd = start + buffer.duration / rate;
     const voice: ActiveVoice = {
       keyIndex,
+      key,
+      release: keyIndex < FIRST_UNDAMPED_KEY ? damperTime(keyIndex) : Infinity,
       gainNode: noteGain,
       damper,
       startTime: start,
@@ -588,16 +672,16 @@ export class PianoAudio {
     // may need the source's only stop().
     source.start(start);
     // The damper falls when the key is released, unless the string has none.
-    if (!ringOut && keyIndex < FIRST_UNDAMPED_KEY) {
-      this.dampVoice(voice, start + Math.max(0.03, duration), damperTime(keyIndex));
-    }
+    if (!ringOut) this.releaseVoice(voice, start + Math.max(0.03, duration));
     this.activeVoices.push(voice);
   }
 
   // Emergency additive tone, only used if a sample fails to load so the app is
   // never silent. Reasonably piano-ish harmonic stack.
-  private playGrandSynthFallback(ctx: AudioContext, keyIndex: number, duration: number, velocity = 0.9) {
+  private playGrandSynthFallback(ctx: AudioContext, keyIndex: number, duration: number,
+                                 velocity: number, key: PlayedKey) {
     const now = ctx.currentTime;
+    duration = Math.min(duration, 4);   // a held key dies away by itself
     const freq = this.getFrequency(keyIndex);
     const masterGain = ctx.createGain();
     const vel = Math.max(0.05, Math.min(1, velocity));
@@ -605,7 +689,9 @@ export class PianoAudio {
     masterGain.gain.setValueAtTime(0, now);
     masterGain.gain.linearRampToValueAtTime(peak, now + 0.004);
     masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration + 0.3);
-    masterGain.connect(this.output);
+    const damper = ctx.createGain();
+    masterGain.connect(damper);
+    damper.connect(this.output);
     const oscillators: OscillatorNode[] = [];
     const partials = [1, 2, 3, 4, 5];
     const amps = [1, 0.45, 0.25, 0.14, 0.08];
@@ -624,7 +710,11 @@ export class PianoAudio {
     }
     this.activeVoices.push({
       keyIndex,
+      key,
+      release: damperTime(keyIndex),
       gainNode: masterGain,
+      damper,
+      stopScheduled: true,
       startTime: now,
       stopTime: now + duration + 0.35,
       oscillators,
@@ -635,6 +725,7 @@ export class PianoAudio {
   close() {
     if (this.ctx) {
       this.activeVoices = [];
+      this.heldKeys.clear();
       this.resonanceInput = null;
       this.resonanceOutput = null;
       this.resonanceFeed = null;

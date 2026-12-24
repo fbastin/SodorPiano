@@ -2,6 +2,7 @@ import { PianoAudio, SOUND_PRESETS } from '../core/audio';
 import { SoundType, MusicScore } from '../types';
 import { parseMusicXml } from '../core/parser';
 import { SCORE_FILE_TYPES, loadScoreFile } from '../core/score-file';
+import { MidiInput, MidiState } from '../core/midi';
 import { ScrollingStaff } from './staff';
 import type { NotationView } from './notation';
 
@@ -15,6 +16,16 @@ const SCHEDULE_LEAD_IN = 0.1;
 // Mezzo-forte, for scores that carry no velocity.
 const DEFAULT_SCORE_VELOCITY = 80 / 127;
 
+const MIDI_MESSAGES: Record<Exclude<MidiState, 'connected'>, string> = {
+  off: 'MIDI off',
+  connecting: 'MIDI: waiting for permission',
+  unsupported: 'MIDI needs Chrome, Edge or Firefox, over HTTPS',
+  denied: 'MIDI blocked: allow it in the site settings',
+  failed: 'MIDI unavailable on this computer',
+  'no-device': 'MIDI: plug in a keyboard',
+  busy: 'MIDI keyboard used by another program',
+};
+
 // The viewer's choices, kept in this browser: show the staff or not, and
 // which view of the score.
 const STAFF_SETTING = 'sodorpiano.staff';
@@ -25,6 +36,10 @@ const PLAYHEAD = 0.2;
 export class SodorPiano {
   private container: HTMLElement;
   private audio: PianoAudio;
+  private midi: MidiInput;
+  private midiState: MidiState = 'off';
+  private midiDevices: string[] = [];
+  private loadingSamples = false;
   private soundType: SoundType = 'grand';
   private activeKeys: Set<number> = new Set();
   private isAutoPlaying = false;
@@ -50,6 +65,20 @@ export class SodorPiano {
   constructor(container: HTMLElement) {
     this.container = container;
     this.audio = new PianoAudio();
+    this.midi = new MidiInput({
+      noteOn: (key, velocity) => this.noteOn(key, velocity),
+      noteOff: key => this.noteOff(key),
+      pedal: down => this.setPedal(down),
+      releaseAll: () => {
+        [...this.activeKeys].forEach(key => this.noteOff(key));
+        this.setPedal(false);
+      },
+      stateChange: (state, devices) => {
+        this.midiState = state;
+        this.midiDevices = devices;
+        this.updateMidi();
+      },
+    });
     this.staffVisible = readStaffSetting();
     this.fullView = readSetting(VIEW_SETTING) === 'full';
     this.render();
@@ -62,6 +91,44 @@ export class SodorPiano {
 
   public setPedal(down: boolean) {
     this.audio.setPedal(down);
+    const button = this.container.querySelector('#sp-pedal-btn') as HTMLElement;
+    button.classList.toggle('sp-pedal-on', down);
+    button.setAttribute('aria-pressed', String(down));
+  }
+
+  // To be called from a click: browsers only let a page start audio from a
+  // user gesture, and playing the MIDI keyboard is not one.
+  public async connectMidi() {
+    void this.audio.currentTime;   // starts the audio engine
+    await this.midi.connect();
+    if (!this.midi.active) return;
+    // A sample fetched when its key is struck would sound late.
+    this.loadingSamples = true;
+    this.updateMidi();
+    await this.audio.preloadKeyboard();
+    this.loadingSamples = false;
+    this.updateMidi();
+  }
+
+  public disconnectMidi() {
+    this.midi.disconnect();
+  }
+
+  private updateMidi() {
+    const button = this.container.querySelector('#sp-midi-btn') as HTMLButtonElement;
+    const dot = this.container.querySelector('#sp-midi-dot') as HTMLElement;
+    const status = this.container.querySelector('#sp-midi-status') as HTMLElement;
+    const state = this.midiState;
+    const connected = state === 'connected';
+    button.disabled = state === 'connecting';
+    button.classList.toggle('sp-midi-on', this.midi.active);
+    button.setAttribute('aria-pressed', String(this.midi.active));
+    (this.container.querySelector('#sp-midi-label') as HTMLElement).textContent =
+      this.midi.active ? 'Disconnect MIDI' : 'Connect MIDI';
+    dot.className = `sp-status-dot ${connected ? 'sp-green' : state === 'off' ? 'sp-grey' : 'sp-amber'}`;
+    status.textContent = state === 'connected'
+      ? `MIDI: ${this.midiDevices.join(', ')}${this.loadingSamples ? ' (loading sounds…)' : ''}`
+      : MIDI_MESSAGES[state];
   }
 
   public async loadMusicXml(xmlString: string) {
@@ -161,12 +228,31 @@ export class SodorPiano {
     this.audio.playNote(keyIndex, this.soundType, duration, velocity, when);
     if (when === undefined) {
       this.highlightKey(keyIndex);
-      this.staff.addLiveNote(keyIndex, performance.now() / 1000);
-      this.drawStaff();
+      this.showLiveNote(keyIndex);
     } else {
       const delay = Math.max(0, (when - this.audio.currentTime) * 1000);
       setTimeout(() => this.highlightKey(keyIndex), delay);
     }
+  }
+
+  // Presses a key and holds it, until noteOff.
+  public noteOn(keyIndex: number, velocity = 0.8) {
+    this.activeKeys.add(keyIndex);
+    this.audio.noteOn(keyIndex, this.soundType, velocity);
+    this.keyElements.get(keyIndex)?.classList.add('sp-active');
+    this.showLiveNote(keyIndex);
+  }
+
+  public noteOff(keyIndex: number) {
+    this.activeKeys.delete(keyIndex);
+    this.audio.noteOff(keyIndex);
+    this.keyElements.get(keyIndex)?.classList.remove('sp-active');
+  }
+
+  // A note played by hand, on the simple staff.
+  private showLiveNote(keyIndex: number) {
+    this.staff.addLiveNote(keyIndex, performance.now() / 1000);
+    this.drawStaff();
   }
 
   private showScore(score: MusicScore) {
@@ -277,7 +363,9 @@ export class SodorPiano {
     if (!el) return;
     const isBlack = el.classList.contains('sp-black-key');
     el.classList.add('sp-active');
-    setTimeout(() => el.classList.remove('sp-active'), 250);
+    setTimeout(() => {
+      if (!this.activeKeys.has(keyIndex)) el.classList.remove('sp-active');
+    }, 250);
   }
 
   // Map a pointer's position within a key to a strike velocity.
@@ -569,6 +657,17 @@ export class SodorPiano {
           color: #475569;
           background: #fbfaf4;
         }
+        .sp-btn-midi {
+          background: #1e293b;
+          color: #cbd5e1;
+        }
+        .sp-btn-midi:hover { background: #334155; }
+        .sp-btn-midi:disabled { opacity: 0.5; cursor: default; }
+        .sp-btn-midi.sp-midi-on {
+          background: #3b82f6;
+          color: white;
+          box-shadow: 0 0 15px rgba(59,130,246,0.5);
+        }
         .sp-btn-staff {
           background: #1e293b;
           color: #cbd5e1;
@@ -673,6 +772,8 @@ export class SodorPiano {
         .sp-status-dot.sp-green { background: #10b981; }
         .sp-status-dot.sp-blue { background: #3b82f6; }
         .sp-status-dot.sp-pink { background: #ec4899; }
+        .sp-status-dot.sp-amber { background: #f59e0b; }
+        .sp-status-dot.sp-grey { background: #475569; animation: none; }
         .sp-status-label {
           font-size: 10px;
           font-weight: 700;
@@ -721,6 +822,12 @@ export class SodorPiano {
                       <path d="M4 10h16"/><path d="M6 10v6h4v-6"/><circle cx="18" cy="13" r="3"/><circle cx="18" cy="13" r="1" fill="currentColor" stroke="none"/>
                     </svg>
                     Pedal
+                  </button>
+                  <button class="sp-btn sp-btn-midi" id="sp-midi-btn" title="Play from a MIDI keyboard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 6v7"/><path d="M12 6v7"/><path d="M17 6v7"/>
+                    </svg>
+                    <span id="sp-midi-label"></span>
                   </button>
                   <button class="sp-btn sp-btn-staff" id="sp-staff-btn" title="Show or hide the scrolling staff">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -780,6 +887,10 @@ export class SodorPiano {
             <div class="sp-status-dot sp-pink"></div>
             <span class="sp-status-label">C8 Range Limit</span>
           </div>
+          <div class="sp-status-item" role="status">
+            <div class="sp-status-dot" id="sp-midi-dot"></div>
+            <span class="sp-status-label" id="sp-midi-status"></span>
+          </div>
         </div>
       </div>
     `;
@@ -788,6 +899,7 @@ export class SodorPiano {
     this.setupEvents();
     this.renderKeys();
     this.renderSoundSelector();
+    this.updateMidi();
     this.setStaffVisible(this.staffVisible, false);
     // Redraw when the staff changes size (window resized, rotated…).
     if (typeof ResizeObserver !== 'undefined') {
@@ -826,12 +938,10 @@ export class SodorPiano {
     stopBtn.onclick = () => this.stopScore();
 
     const pedalBtn = this.container.querySelector('#sp-pedal-btn') as HTMLButtonElement;
-    pedalBtn.onclick = () => {
-      const next = !this.audio.pedal;
-      this.audio.setPedal(next);
-      pedalBtn.classList.toggle('sp-pedal-on', next);
-      pedalBtn.setAttribute('aria-pressed', String(next));
-    };
+    pedalBtn.onclick = () => this.setPedal(!this.audio.pedal);
+
+    const midiBtn = this.container.querySelector('#sp-midi-btn') as HTMLButtonElement;
+    midiBtn.onclick = () => this.midi.active ? this.disconnectMidi() : this.connectMidi();
 
     const volDown = this.container.querySelector('#sp-vol-down') as HTMLButtonElement;
     const volUp = this.container.querySelector('#sp-vol-up') as HTMLButtonElement;
