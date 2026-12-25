@@ -95,7 +95,13 @@ git push
 
 Puis faire un `git pull` dans la copie du dépôt que sert le site, si elle ne se met pas à jour toute seule.
 
-Pour retirer le MIDI des fichiers servis sans toucher au code source, tant qu'aucun déploiement plus récent n'a eu lieu : `git revert 3b22217`, puis `git push`.
+Pour revenir aux fichiers servis précédents sans toucher au code source, annuler le dernier commit de construction (son titre commence par `build:`) :
+
+```bash
+git log --oneline -3 -- index.html    # le premier de la liste
+git revert <commit>
+git push
+```
 
 ## Source
 
