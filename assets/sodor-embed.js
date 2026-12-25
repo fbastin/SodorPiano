@@ -1,4 +1,4 @@
-import{P as g}from"./audio-8rNpz5or.js";const b=[0,2,4,5,7,9,11],h={fr:["do","do♯","ré","ré♯","mi","fa","fa♯","sol","sol♯","la","la♯","si"],en:["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"]},c="sodor-mini-keyboard-style",k=`
+import{P as g}from"./audio-ByeD5Fsp.js";const b=[0,2,4,5,7,9,11],h={fr:["do","do♯","ré","ré♯","mi","fa","fa♯","sol","sol♯","la","la♯","si"],en:["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"]},c="sodor-mini-keyboard-style",k=`
 .smk { position: relative; display: flex; height: 100%; min-height: 64px; user-select: none;
   -webkit-user-select: none; touch-action: manipulation; }
 .smk-white { flex: 1; position: relative; border: 1px solid rgba(148,163,184,0.7); border-top: 0;
