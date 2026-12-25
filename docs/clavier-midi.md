@@ -48,6 +48,23 @@ Le manuel Yamaha appelle cette touche **B3**, mais SodorPiano l'affiche **B4** :
 - [ ] De grands accords avec la pédale, sans craquements.
 - [ ] Débrancher puis rebrancher le câble : le piano est reconnu sans recharger la page.
 
+## 6. Enregistrer ce qu'on joue
+
+1. Cliquer sur **Record**, puis choisir le tempo et la mesure (2/4, 3/4, 4/4 ou 6/8).
+2. Cliquer sur **Start recording**. Le métronome compte une mesure, puis continue.
+3. Jouer en suivant les battements. Rien ne presse : les mesures vides du début sont retirées, et une levée jouée pendant le décompte est gardée.
+4. Cliquer sur **Stop recording**, puis enregistrer :
+   - **Save MusicXML** : une partition, à ouvrir dans MuseScore. Le rythme est arrondi à la double croche et au triolet de croches.
+   - **Save MIDI** : le jeu exact, avec les nuances et la pédale.
+
+**Play Song** fait réentendre ce qui a été joué, et non la partition arrondie. Pour voir la partition gravée, cliquer sur **Simple staff**, qui devient **Full score**.
+
+La partition est un brouillon. À vérifier dans MuseScore : la main qui joue chaque note, les voix, la tonalité, et les passages plus rapides que la double croche (trilles, ornements), que l'arrondi écrase.
+
+Pour jouer librement, sans métronome, décocher **Click while playing** et garder le fichier MIDI : le rythme de la partition n'aurait pas de sens.
+
+L'enregistrement n'existe que dans la page : le sauvegarder avant de la fermer.
+
 ## En cas de problème
 
 | Ce qui se passe | Que faire |
@@ -59,6 +76,7 @@ Le manuel Yamaha appelle cette touche **B3**, mais SodorPiano l'affiche **B4** :
 | Chaque note s'entend deux fois | Couper le son propre du piano (étape 4). |
 | Le nom du clavier s'affiche, mais aucun son | Vérifier le volume et la sortie audio de l'ordinateur : le P-225 est aussi une sortie audio USB, que le système a pu choisir. |
 | Le son arrive en retard | Éviter un casque ou une enceinte Bluetooth. |
+| La partition enregistrée est décalée ou pleine de doubles croches | Jouer plus près des battements, ou à un tempo plus lent. |
 | Le piano s'éteint tout seul | C'est son extinction automatique, après environ 15 minutes sans jouer. Pour la désactiver, l'allumer en tenant la touche la plus grave. |
 
 La pédale est soit enfoncée, soit relâchée : la demi-pédale n'est pas prise en charge.

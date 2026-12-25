@@ -11,6 +11,7 @@ export interface MeasureNote {
   tieStop: boolean;    // continues the previous note of the same pitch
   held?: number;       // share of the written length the key is held (staccato < 1)
   accent?: number;     // velocity factor of an accent mark (> 1)
+  velocity?: number;   // 0–1, when the note states its own: marks no longer count
   letter?: number;     // spelling: letter 0–6 (C to B)…
   alter?: number;      // …and alteration in semitones
 }
@@ -441,7 +442,7 @@ export function buildScore(title: string, parts: MeasureData[][], repeats: Measu
       if (tied && tied.start <= n.start + EPSILON) {
         tied.release = Math.max(tied.release, release);
       } else {
-        const velocity = Math.max(0.05, Math.min(1, velocityAt(n.start) * (n.accent ?? 1)));
+        const velocity = Math.max(0.05, Math.min(1, n.velocity ?? velocityAt(n.start) * (n.accent ?? 1)));
         const note = { keyIndex: n.keyIndex, start: n.start, release, velocity, letter: n.letter, alter: n.alter };
         beatNotes.push(note);
         lastByKey.set(n.keyIndex, note);

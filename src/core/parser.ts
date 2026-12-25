@@ -148,6 +148,7 @@ function parsePart(measures: Element[]): MeasureData[] {
                 tieStop: child.querySelector('tie[type="stop"]') !== null,
                 letter: 'CDEFGAB'.indexOf(step),
                 alter,
+                ...statedVelocity(child),
                 ...(isChord ? { ...chordMarks, ...articulation(child) } : (chordMarks = articulation(child))),
               });
             }
@@ -166,6 +167,12 @@ function parsePart(measures: Element[]): MeasureData[] {
     data.length = maxTime / divisions;
     return data;
   });
+}
+
+// <note dynamics="…">: a velocity as a percentage of 90, like that of <sound>.
+function statedVelocity(note: Element): Pick<MeasureNote, 'velocity'> {
+  const dynamics = parseFloat(note.getAttribute('dynamics') ?? '');
+  return dynamics >= 0 ? { velocity: Math.min(1, dynamics * 0.9 / 127) } : {};
 }
 
 function articulation(note: Element): Pick<MeasureNote, 'held' | 'accent'> {

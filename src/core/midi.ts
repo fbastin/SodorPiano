@@ -1,9 +1,11 @@
 export type MidiState = 'off' | 'connecting' | 'unsupported' | 'denied' | 'failed' | 'no-device' | 'busy' | 'connected';
 
+// `at` is when the message arrived, on the clock of performance.now(): the page
+// may be busy and handle it later.
 export interface MidiHandlers {
-  noteOn(keyIndex: number, velocity: number): void;
-  noteOff(keyIndex: number): void;
-  pedal(down: boolean): void;
+  noteOn(keyIndex: number, velocity: number, at: number): void;
+  noteOff(keyIndex: number, at: number): void;
+  pedal(down: boolean, at: number): void;
   // Everything must be released: keyboard unplugged, MIDI switched off, or panic message.
   releaseAll(): void;
   stateChange(state: MidiState, devices: string[]): void;
@@ -67,7 +69,7 @@ export class MidiInput {
     if (!access) return;
     const inputs = Array.from(access.inputs.values()).filter(i => i.state === 'connected');
     await Promise.all(inputs.map(input => {
-      input.onmidimessage = (e) => { if (e.data) this.handleMessage(input.id, e.data); };
+      input.onmidimessage = (e) => { if (e.data) this.handleMessage(input.id, e.data, arrival(e)); };
       // Rejected when another program has exclusive use of the port.
       return input.open().catch(() => {});
     }));
@@ -81,37 +83,43 @@ export class MidiInput {
     this.handlers.releaseAll();
   }
 
-  private handleMessage(portId: string, data: Uint8Array) {
+  private handleMessage(portId: string, data: Uint8Array, at: number) {
     const [status, data1, data2] = data;
     const channel = status & 0x0f;
     if (channel === PERCUSSION_CHANNEL) return; // drum pads and rhythms
 
     switch (status & 0xf0) {
       case 0x90:
-        if (data2 > 0) this.noteOn(data1 - LOWEST_NOTE, data2 / 127, `${portId}/${channel}`);
-        else this.noteOff(data1 - LOWEST_NOTE, `${portId}/${channel}`); // velocity 0 = release
+        if (data2 > 0) this.noteOn(data1 - LOWEST_NOTE, data2 / 127, `${portId}/${channel}`, at);
+        else this.noteOff(data1 - LOWEST_NOTE, `${portId}/${channel}`, at); // velocity 0 = release
         break;
       case 0x80:
-        this.noteOff(data1 - LOWEST_NOTE, `${portId}/${channel}`);
+        this.noteOff(data1 - LOWEST_NOTE, `${portId}/${channel}`, at);
         break;
       case 0xb0:
-        if (data1 === CC_SUSTAIN) this.handlers.pedal(data2 >= 64);
+        if (data1 === CC_SUSTAIN) this.handlers.pedal(data2 >= 64, at);
         else if (data1 === CC_ALL_SOUND_OFF || data1 === CC_ALL_NOTES_OFF) this.releaseAll();
         break;
     }
   }
 
-  private noteOn(keyIndex: number, velocity: number, source: string) {
+  private noteOn(keyIndex: number, velocity: number, source: string, at: number) {
     if (keyIndex < 0 || keyIndex > 87) return;
     const holder = this.heldBy.get(keyIndex);
     if (holder !== undefined && holder !== source) return;
     this.heldBy.set(keyIndex, source);
-    this.handlers.noteOn(keyIndex, velocity);
+    this.handlers.noteOn(keyIndex, velocity, at);
   }
 
-  private noteOff(keyIndex: number, source: string) {
+  private noteOff(keyIndex: number, source: string, at: number) {
     if (this.heldBy.get(keyIndex) !== source) return;
     this.heldBy.delete(keyIndex);
-    this.handlers.noteOff(keyIndex);
+    this.handlers.noteOff(keyIndex, at);
   }
+}
+
+// A stamp far from now would be on another clock.
+function arrival(event: Event): number {
+  const now = performance.now();
+  return Math.abs(now - event.timeStamp) < 1000 ? event.timeStamp : now;
 }

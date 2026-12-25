@@ -3,6 +3,7 @@ import { SoundType, MusicScore } from '../types';
 import { parseMusicXml } from '../core/parser';
 import { SCORE_FILE_TYPES, loadScoreFile } from '../core/score-file';
 import { MidiInput, MidiState } from '../core/midi';
+import { RecordPanel } from './record-panel';
 import { ScrollingStaff } from './staff';
 import type { NotationView } from './notation';
 
@@ -40,6 +41,8 @@ export class SodorPiano {
   private midiState: MidiState = 'off';
   private midiDevices: string[] = [];
   private loadingSamples = false;
+  private samplesReady: Promise<unknown> = Promise.resolve();
+  private recordPanel!: RecordPanel;
   private soundType: SoundType = 'grand';
   private activeKeys: Set<number> = new Set();
   private isAutoPlaying = false;
@@ -66,9 +69,9 @@ export class SodorPiano {
     this.container = container;
     this.audio = new PianoAudio();
     this.midi = new MidiInput({
-      noteOn: (key, velocity) => this.noteOn(key, velocity),
-      noteOff: key => this.noteOff(key),
-      pedal: down => this.setPedal(down),
+      noteOn: (key, velocity, at) => this.noteOn(key, velocity, at),
+      noteOff: (key, at) => this.noteOff(key, at),
+      pedal: (down, at) => this.setPedal(down, at),
       releaseAll: () => {
         [...this.activeKeys].forEach(key => this.noteOff(key));
         this.setPedal(false);
@@ -89,8 +92,9 @@ export class SodorPiano {
     this.updateUI();
   }
 
-  public setPedal(down: boolean) {
+  public setPedal(down: boolean, at = performance.now()) {
     this.audio.setPedal(down);
+    this.recordPanel.pedal(down, at);
     const button = this.container.querySelector('#sp-pedal-btn') as HTMLElement;
     button.classList.toggle('sp-pedal-on', down);
     button.setAttribute('aria-pressed', String(down));
@@ -105,7 +109,8 @@ export class SodorPiano {
     // A sample fetched when its key is struck would sound late.
     this.loadingSamples = true;
     this.updateMidi();
-    await this.audio.preloadKeyboard();
+    this.samplesReady = this.audio.preloadKeyboard();
+    await this.samplesReady;
     this.loadingSamples = false;
     this.updateMidi();
   }
@@ -158,7 +163,7 @@ export class SodorPiano {
 
   public async playScore(score?: MusicScore) {
     const scoreToPlay = score || this.currentScore;
-    if (!scoreToPlay || this.isAutoPlaying) return;
+    if (!scoreToPlay || this.isAutoPlaying || this.recordPanel.active) return;
 
     this.isAutoPlaying = true;
     this.stopAutoPlayRequested = false;
@@ -227,6 +232,7 @@ export class SodorPiano {
   public playNote(keyIndex: number, duration = 2.5, velocity = 0.8, when?: number) {
     this.audio.playNote(keyIndex, this.soundType, duration, velocity, when);
     if (when === undefined) {
+      this.recordPanel.strike(keyIndex, velocity, duration, performance.now());
       this.highlightKey(keyIndex);
       this.showLiveNote(keyIndex);
     } else {
@@ -235,17 +241,20 @@ export class SodorPiano {
     }
   }
 
-  // Presses a key and holds it, until noteOff.
-  public noteOn(keyIndex: number, velocity = 0.8) {
+  // Presses a key and holds it, until noteOff. `at`, on the clock of
+  // performance.now(), is when it was struck, for the recording.
+  public noteOn(keyIndex: number, velocity = 0.8, at = performance.now()) {
     this.activeKeys.add(keyIndex);
     this.audio.noteOn(keyIndex, this.soundType, velocity);
+    this.recordPanel.noteOn(keyIndex, velocity, at);
     this.keyElements.get(keyIndex)?.classList.add('sp-active');
     this.showLiveNote(keyIndex);
   }
 
-  public noteOff(keyIndex: number) {
+  public noteOff(keyIndex: number, at = performance.now()) {
     this.activeKeys.delete(keyIndex);
     this.audio.noteOff(keyIndex);
+    this.recordPanel.noteOff(keyIndex, at);
     this.keyElements.get(keyIndex)?.classList.remove('sp-active');
   }
 
@@ -255,7 +264,7 @@ export class SodorPiano {
     this.drawStaff();
   }
 
-  private showScore(score: MusicScore) {
+  private showScore(score: MusicScore | null) {
     this.shownScore = score;
     this.staff.setScore(score);
     this.scorePosition = 0;
@@ -668,6 +677,14 @@ export class SodorPiano {
           color: white;
           box-shadow: 0 0 15px rgba(59,130,246,0.5);
         }
+        .sp-btn-record {
+          background: #1e293b;
+          color: #cbd5e1;
+        }
+        .sp-btn-record:hover { background: #334155; }
+        .sp-btn-record svg { color: #ef4444; }
+        .sp-btn-record[aria-expanded="true"] { border-color: #ef4444; }
+        .sp-btn:disabled { opacity: 0.5; cursor: default; }
         .sp-btn-staff {
           background: #1e293b;
           color: #cbd5e1;
@@ -829,6 +846,10 @@ export class SodorPiano {
                     </svg>
                     <span id="sp-midi-label"></span>
                   </button>
+                  <button class="sp-btn sp-btn-record" id="sp-record-btn" title="Record what is played, as sheet music or MIDI" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="12" cy="12" r="8"/></svg>
+                    Record
+                  </button>
                   <button class="sp-btn sp-btn-staff" id="sp-staff-btn" title="Show or hide the scrolling staff">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                       <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="14" x2="21" y2="14"/><line x1="3" y1="18" x2="21" y2="18"/><circle cx="14" cy="12" r="2" fill="currentColor" stroke="none"/>
@@ -854,6 +875,7 @@ export class SodorPiano {
                   </button>
                 </div>
               </div>
+              <div id="sp-record-panel"></div>
             </div>
           </div>
         </div>
@@ -896,6 +918,17 @@ export class SodorPiano {
     `;
 
     this.staff = new ScrollingStaff(this.container.querySelector('#sp-staff-canvas') as HTMLCanvasElement);
+    this.recordPanel = new RecordPanel(this.container.querySelector('#sp-record-panel') as HTMLElement, this.audio, {
+      ready: () => this.samplesReady,
+      // An empty staff, where the notes played scroll by.
+      started: () => { this.stopScore(); this.showScore(null); this.updateUI(); },
+      finished: score => {
+        if (score) this.currentScore = score;
+        this.showScore(this.currentScore);
+        this.updateUI();
+      },
+    });
+    this.recordPanel.open = false;
     this.setupEvents();
     this.renderKeys();
     this.renderSoundSelector();
@@ -927,6 +960,13 @@ export class SodorPiano {
       } catch (err) {
         alert(`Cannot read ${file.name}: ${err instanceof Error ? err.message : err}`);
       }
+    };
+
+    const recordBtn = this.container.querySelector('#sp-record-btn') as HTMLButtonElement;
+    recordBtn.onclick = () => {
+      // The panel stays while it records: that is where recording stops.
+      this.recordPanel.open = !this.recordPanel.open || this.recordPanel.active;
+      recordBtn.setAttribute('aria-expanded', String(this.recordPanel.open));
     };
 
     const staffBtn = this.container.querySelector('#sp-staff-btn') as HTMLButtonElement;
@@ -1043,6 +1083,14 @@ export class SodorPiano {
         ? `PLAYING: ${this.currentScore.title}`
         : `SCORE: ${this.currentScore.title}`;
     }
+    const recording = this.recordPanel.active;
+    if (recording) {
+      title.textContent = 'RECORDING';
+      playBtn.style.display = 'none';
+    } else if (!this.currentScore) {
+      title.textContent = 'SODOR PIANO STUDIO';
+    }
+    (this.container.querySelector('#sp-import-btn') as HTMLButtonElement).disabled = recording;
 
     const volValue = this.container.querySelector('#sp-vol-value') as HTMLElement;
     const tempoValue = this.container.querySelector('#sp-tempo-value') as HTMLElement;

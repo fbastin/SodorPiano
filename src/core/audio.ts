@@ -148,6 +148,7 @@ export class PianoAudio {
   private heldKeys = new Map<number, PlayedKey>();
   private readonly maxPolyphony = 64;
   private _pedalDown = false;
+  private clicks = new Set<OscillatorNode>();
   private resonanceInput: GainNode | null = null;
   private resonanceOutput: GainNode | null = null;
   private resonanceFeed: GainNode | null = null;
@@ -276,6 +277,46 @@ export class PianoAudio {
   /** Current time of the audio clock, starting the audio engine if needed. */
   get currentTime(): number {
     return this.initCtx().currentTime;
+  }
+
+  /**
+   * What the listener hears now, on the audio clock, minus performance.now()
+   * in seconds. Sound comes out some time after it is computed: up to a few
+   * tenths of a second through wireless headphones.
+   */
+  get heardOffset(): number {
+    const ctx = this.initCtx();
+    const now = performance.now() / 1000;
+    const stamp = ctx.getOutputTimestamp?.();
+    if (stamp?.contextTime && stamp.performanceTime) {
+      const offset = stamp.contextTime - stamp.performanceTime / 1000;
+      const latency = ctx.currentTime - (now + offset);
+      if (latency > -0.05 && latency < 1) return offset;
+    }
+    return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - now;
+  }
+
+  /** A metronome click, at a time on the audio clock. It bypasses the piano's room. */
+  click(when: number, strength: 'bar' | 'beat' | 'light') {
+    const ctx = this.initCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = strength === 'bar' ? 1600 : 1100;
+    const level = { bar: 0.35, beat: 0.25, light: 0.08 }[strength] * Math.max(0.2, this._volume);
+    gain.gain.setValueAtTime(level, when);
+    gain.gain.exponentialRampToValueAtTime(SILENT, when + 0.05);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(when);
+    osc.stop(when + 0.06);
+    this.clicks.add(osc);
+    osc.onended = () => { this.clicks.delete(osc); gain.disconnect(); };
+  }
+
+  /** Cancels the clicks still to come. */
+  stopClicks() {
+    this.clicks.forEach(osc => osc.stop());
+    this.clicks.clear();
   }
 
   /** Loads the samples a list of notes will need, so that none arrives late. */

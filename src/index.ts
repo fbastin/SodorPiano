@@ -4,4 +4,7 @@ export * from './core/parser';
 export * from './core/mscx';
 export * from './core/score-file';
 export * from './core/midi';
+export * from './core/recording';
+export * from './core/recorded-score';
+export * from './core/midi-file';
 export * from './ui/piano-vanilla';

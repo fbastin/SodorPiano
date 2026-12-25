@@ -17,6 +17,7 @@ A browser-based 88-key piano synthesizer with a realistic sampled grand piano, m
 - Volume, tempo (0.25× to 2×) and sustain pedal controls; a key struck near its front sounds louder than one grazed at the top
 - Touch and mouse input support
 - Live playing from a MIDI keyboard or digital piano, with velocity and sustain pedal (Chrome, Edge and Firefox)
+- Recording of what is played, with a metronome, saved as sheet music (`.musicxml`) or as MIDI (`.mid`)
 
 ## Playing from a MIDI keyboard
 
@@ -27,6 +28,16 @@ A browser-based 88-key piano synthesizer with a realistic sampled grand piano, m
 Keyboards can be plugged in and unplugged at any time, and several can be played together. MIDI channel 10 (drum pads and rhythms) is ignored. The sustain pedal is either up or down: there is no half-pedaling. Velocity acts on Sodor Grand only; the synthesized presets have a fixed level.
 
 A digital piano also plays its own sound. To hear Sodor Piano alone, turn its *Local Control* off. On a Yamaha P-225, hold [METRONOME] and [RHYTHM] and press the B above middle C (B3 in the Yamaha manual, B4 on the Sodor Piano keyboard); do the same to turn it back on.
+
+## Recording
+
+1. Click **Record**, then set the tempo and the time signature (2/4, 3/4, 4/4 or 6/8).
+2. Click **Start recording**. One measure is counted in; play with the clicks, from the first beat after it or later: empty measures at the start are dropped, and an upbeat played during the count-in is kept.
+3. Click **Stop recording**. The recording can be played back and seen as a full score, and saved:
+   - **Save MusicXML**: sheet music for MuseScore and other notation programs. The rhythm is rounded to sixteenths and eighth-note triplets, and the hands, the voices (two per staff) and the key are estimated: a draft to correct, not a finished score.
+   - **Save MIDI**: every note at the moment it was played, with its velocity and the pedal. The better choice for free playing, without the metronome (untick **Click while playing**).
+
+**Play Song** plays what was performed, not the rounded score. The notes come from a MIDI keyboard or from the keys on the screen; a note struck on the screen lasts until the next one. Recordings are kept in the page only: save them before closing it.
 
 ## Finding scores
 
@@ -104,6 +115,7 @@ The tests check SodorPiano against MuseScore itself, on scores from MuseScore's 
 - **Dynamics, articulations and pedal**: MuseScore's MIDI export of four scores (`src/importexport/midi/tests/midiexport_data`), and the velocities it gives under six hairpins (`midirenderer_tests.cpp`).
 - **Files**: MuseScore's demo scores (formats 2 and 3), MuseScore 4 archives, the spelling of notes, and the MuseScore → MusicXML conversion used by the full-score view (same notes after a round trip).
 - **MIDI input**: the messages of a simulated keyboard, and its connection (plugging, unplugging, permission refused, keyboard in use).
+- **Recording**: performances with uneven timing written in the tests, their transcription, the MusicXML read back, the MIDI file byte by byte, and the metronome.
 - **MusicXML and playback order**: scores and repeat structures written in the tests themselves (repeats, voltas, nested repeats, D.C. and D.S., dynamics, pedal, articulations, `.mxl` files).
 
 Before the tests run, `scripts/fetch-fixtures.mjs` downloads the MuseScore files they need (1.3 MB) from a fixed commit of [MuseScore's repository](https://github.com/musescore/MuseScore), into `test/fixtures/`. They are MuseScore's, under GPL-3.0: they are kept out of version control and never bundled.
@@ -157,6 +169,12 @@ src/
   core/
     audio.ts              Audio engine (Web Audio API): sampled grand, synthesized presets, reverb
     midi.ts               MIDI keyboard input (Web MIDI API)
+    metronome.ts          Count-in and clicks, and the time of a note as the player hears it
+    recording.ts          What was played, and its alignment with the metronome
+    transcription.ts      Recording → notation: rhythm, hands, voices, key, spelling
+    musicxml-writer.ts    Notation → MusicXML
+    midi-file.ts          Recording → MIDI file
+    recorded-score.ts     Recording → score, to be played and engraved
     parser.ts             MusicXML parser
     mscx.ts               MuseScore (.mscx) parser
     mscx-to-musicxml.ts   MuseScore → MusicXML conversion, for the full-score view
@@ -167,6 +185,7 @@ src/
     score-url.ts          Score named in the page address (?score=…), same site only
   ui/
     piano-vanilla.ts      Self-contained piano UI component
+    record-panel.ts       Recording controls and file saving
     staff.ts              Simple scrolling grand staff (canvas)
     notation.ts           Full-score view (OpenSheetMusicDisplay), loaded on demand
     mini-keyboard.ts      A few octaves of keys for other pages (see embed.ts)

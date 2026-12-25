@@ -97,6 +97,27 @@ describe('MIDI messages', () => {
     expect(log).toEqual(['on 39 1.00', 'off 39']);
   });
 
+  test('each message comes with the time it arrived', async () => {
+    fakeMidi(['P-225']);
+    const times: number[] = [];
+    const midi = new MidiInput({
+      noteOn: (_key, _velocity, at) => times.push(at), noteOff: (_key, at) => times.push(at),
+      pedal: (_down, at) => times.push(at), releaseAll: () => {}, stateChange: () => {},
+    });
+    await midi.connect();
+    const port = (await navigator.requestMIDIAccess()).inputs.get('P-225')!;
+    const send = (timeStamp: number, ...data: number[]) =>
+      port.onmidimessage!({ data: new Uint8Array(data), timeStamp } as unknown as MIDIMessageEvent);
+    const stamp = performance.now() - 40;
+    send(stamp, 0x90, 60, 80);
+    send(stamp + 10, 0xb0, 64, 127);
+    send(stamp + 20, 0x80, 60, 64);
+    expect(times).toEqual([stamp, stamp + 10, stamp + 20]);
+    // A stamp from another clock: the present time instead.
+    send(Date.now(), 0x90, 60, 80);
+    expect(Math.abs(times[3] - performance.now())).toBeLessThan(100);
+  });
+
   test('all notes off releases everything', async () => {
     const { send } = fakeMidi(['P-225']);
     const { midi, log } = recorder();
