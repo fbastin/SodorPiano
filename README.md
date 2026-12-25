@@ -26,7 +26,7 @@ A browser-based 88-key piano synthesizer with a realistic sampled grand piano, m
 
 Keyboards can be plugged in and unplugged at any time, and several can be played together. MIDI channel 10 (drum pads and rhythms) is ignored. The sustain pedal is either up or down: there is no half-pedaling. Velocity acts on Sodor Grand only; the synthesized presets have a fixed level.
 
-A digital piano also plays its own sound. To hear Sodor Piano alone, turn its *Local Control* off. On a Yamaha P-225, hold [METRONOME] and [RHYTHM] and press the B3 key; do the same to turn it back on.
+A digital piano also plays its own sound. To hear Sodor Piano alone, turn its *Local Control* off. On a Yamaha P-225, hold [METRONOME] and [RHYTHM] and press the B above middle C (B3 in the Yamaha manual, B4 on the Sodor Piano keyboard); do the same to turn it back on.
 
 ## Finding scores
 
