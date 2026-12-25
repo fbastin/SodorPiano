@@ -41,7 +41,7 @@ export const measureSeconds = (r: Pick<Recording, 'bpm' | 'time'>) => measureLen
 // Notes of a chord struck on the screen are this close, in seconds.
 const CHORD = 0.06;
 
-/** Writes down the keys and the pedal as they are played. */
+/** Writes down the keys and the pedal as they are played, times in seconds on any clock. */
 export class Recorder {
   private notes: RecordedNote[] = [];
   private pedals: PedalMove[] = [];
@@ -79,14 +79,19 @@ export class Recorder {
     if ((last?.down ?? false) !== down) this.pedals.push({ time, down });
   }
 
-  /** What was played until `time`; keys and pedal still down go up then. */
-  finish(time: number, bpm: number, signature: TimeSignature): Recording {
+  /**
+   * What was played until `time`; keys and pedal still down go up then.
+   * `position` converts times to seconds from the first beat.
+   */
+  finish(time: number, bpm: number, signature: TimeSignature, position = (t: number) => t): Recording {
     [...this.held.keys()].forEach(key => this.noteOff(key, time));
     this.pedal(false, time);
     return {
-      notes: this.notes.map(n => ({ ...n, end: Math.max(n.start, Math.min(n.end, time)) }))
-        .sort((a, b) => a.start - b.start || a.keyIndex - b.keyIndex),
-      pedals: this.pedals,
+      notes: this.notes.map(n => {
+        const start = position(n.start);
+        return { ...n, start, end: Math.max(start, position(Math.min(n.end, time))) };
+      }).sort((a, b) => a.start - b.start || a.keyIndex - b.keyIndex),
+      pedals: this.pedals.map(p => ({ ...p, time: position(p.time) })),
       bpm,
       time: signature,
     };
@@ -115,27 +120,40 @@ export function align(recording: Recording): Recording {
   };
 }
 
-// Players strike a little ahead of a metronome, and hear themselves a little
-// late: how far off the grid the notes are on average, when they agree on it.
-// The mean is circular, over the sixteenths or else the eighths: notes at a
-// third of a beat cancel out and do not sway it.
-const MAX_LAG = 0.08;
+// Players strike a little ahead of a metronome, and wireless headphones may
+// sound later than the browser says: how late all the notes are, in seconds,
+// is the shift that brings them nearest the beats, then the eighths, then the
+// rest. A large one is only believed on strong evidence.
+const LAGS = { from: -0.15, to: 0.3, step: 0.0025, usual: 0.08 };
+const JITTER = 0.03;
+// Places in a beat, and how likely a note is to stand there.
+const PLACES: [number, number][] = [
+  [0, 0.45], [1 / 2, 0.25], [1 / 4, 0.08], [3 / 4, 0.1], [1 / 3, 0.06], [2 / 3, 0.06],
+];
 
 function constantLag({ notes, bpm, time }: Recording): number {
   if (notes.length < 4) return 0;
-  for (const divisor of [4, 2]) {
-    const step = 60 / quartersPerMinute({ bpm, time }) / divisor;
-    let x = 0;
-    let y = 0;
-    for (const n of notes) {
-      x += Math.cos(2 * Math.PI * n.start / step);
-      y += Math.sin(2 * Math.PI * n.start / step);
+  const beat = 60 / quartersPerMinute({ bpm, time });
+  // A few hundred notes tell as much as thousands.
+  const every = Math.ceil(notes.length / 400);
+  const starts = notes.filter((_, i) => i % every === 0).map(n => n.start);
+  let best = { fit: -Infinity, lag: 0 };
+  for (let k = Math.round(LAGS.from / LAGS.step); k * LAGS.step <= LAGS.to; k++) {
+    const lag = k * LAGS.step;
+    let fit = -((lag / LAGS.usual) ** 2) / 2;
+    if (Math.abs(lag) > LAGS.usual) fit -= 4 + 0.1 * starts.length;
+    for (const start of starts) {
+      const at = (start - lag) / beat;
+      let likely = 0.001;
+      for (const [place, weight] of PLACES) {
+        const off = at - place;
+        likely += weight * Math.exp(-(((off - Math.round(off)) * beat / JITTER) ** 2) / 2);
+      }
+      fit += Math.log(likely);
     }
-    const agreement = Math.hypot(x, y) / notes.length;
-    const lag = Math.atan2(y, x) / (2 * Math.PI) * step;
-    if (agreement >= 0.5 && Math.abs(lag) <= MAX_LAG) return lag;
+    if (fit > best.fit) best = { fit, lag };
   }
-  return 0;
+  return best.lag;
 }
 
 /** For a key released at a given time, when its string is damped: at once, or when the pedal lifts. */

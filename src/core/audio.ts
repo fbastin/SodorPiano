@@ -280,20 +280,19 @@ export class PianoAudio {
   }
 
   /**
-   * What the listener hears now, on the audio clock, minus performance.now()
-   * in seconds. Sound comes out some time after it is computed: up to a few
-   * tenths of a second through wireless headphones.
+   * How long after it is computed the sound is heard, in seconds: up to a few
+   * tenths of a second through wireless headphones. The browser's estimate
+   * wavers from one reading to the next, by a tenth of a second at times.
    */
-  get heardOffset(): number {
+  get outputLatency(): number {
     const ctx = this.initCtx();
-    const now = performance.now() / 1000;
     const stamp = ctx.getOutputTimestamp?.();
     if (stamp?.contextTime && stamp.performanceTime) {
-      const offset = stamp.contextTime - stamp.performanceTime / 1000;
-      const latency = ctx.currentTime - (now + offset);
-      if (latency > -0.05 && latency < 1) return offset;
+      const heard = stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000;
+      const latency = ctx.currentTime - heard;
+      if (latency > -0.05 && latency < 1) return Math.max(0, latency);
     }
-    return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - now;
+    return ctx.outputLatency || ctx.baseLatency || 0;
   }
 
   /** A metronome click, at a time on the audio clock. It bypasses the piano's room. */

@@ -64,9 +64,17 @@ describe('alignment with the metronome', () => {
   const quarters = (shift: number) => played([0, 1, 2, 3, 4, 5].map(i => [C4 + i, i + shift, i + shift + 0.9]));
 
   test('a constant lag is removed', () => {
-    for (const lag of [-0.05, 0.05]) {
-      expect(align(quarters(lag)).notes.map(n => +n.start.toFixed(3))).toEqual([0, 1, 2, 3, 4, 5]);
+    // The last one, as through headphones that sound later than the browser says.
+    for (const lag of [-0.05, 0.05, 0.2]) {
+      align(quarters(lag)).notes.forEach((n, i) => expect(Math.abs(n.start - i)).toBeLessThan(0.01));
     }
+  });
+
+  test('syncopations are not taken for a lag', () => {
+    const offbeat = played([
+      [C4, 0, 0.5], [C4 + 2, 0.5, 1.5], [C4 + 4, 1.5, 2.5], [C4 + 5, 2.5, 3.5], [C4 + 7, 3.5, 4], [C4 + 5, 4, 5], [C4 + 4, 5.75, 6],
+    ]);
+    align(offbeat).notes.forEach((n, i) => expect(n.start).toBeCloseTo(offbeat.notes[i].start, 1));
   });
 
   test('measures left empty before the first note are dropped', () => {
@@ -242,12 +250,12 @@ describe('metronome', () => {
   afterEach(() => vi.useRealTimers());
 
   /** An audio clock that runs with the fake timers; sound comes out `latency` later. */
-  function run(bpm: number, time: TimeSignature, throughout: boolean, latency = 0) {
+  function run(bpm: number, time: TimeSignature, throughout: boolean, latency = () => 0) {
     vi.useFakeTimers();
     const clicks: [number, string][] = [];
     const audio = {
       get currentTime() { return 100 + performance.now() / 1000; },
-      get heardOffset() { return 100 - latency; },
+      get outputLatency() { return latency(); },
       click: (when: number, strength: string) => { clicks.push([+(when - audio.zero).toFixed(3), strength]); },
       stopClicks: vi.fn(),
       zero: 100 + performance.now() / 1000 + 0.3,
@@ -275,9 +283,35 @@ describe('metronome', () => {
   });
 
   test('a note struck on a click heard late falls on the beat', () => {
-    const { metronome } = run(120, FOUR_FOUR, true, 0.2);
+    const { metronome } = run(120, FOUR_FOUR, true, () => 0.2);
     // The first beat is computed 0.3 + 2 s after the start, and heard 0.2 s later.
     const start = performance.now();
     expect(metronome.positionAt(start + 2500)).toBeCloseTo(0, 6);
+  });
+
+  test('a wavering estimate of the output delay does not move the notes', () => {
+    let reading = 0;
+    // Mostly 50 ms, but now and then, and for a second at a time, 200 ms.
+    const { metronome } = run(120, FOUR_FOUR, true, () => (reading++ % 40 < 10 ? 0.2 : 0.05));
+    const start = performance.now();
+    vi.advanceTimersByTime(20000);
+    metronome.stop();
+    for (let beat = 0; beat < 30; beat++) {
+      expect(metronome.positionAt(start + 2350 + beat * 500)).toBeCloseTo(beat * 0.5, 6);
+    }
+  });
+
+  test('an audio clock that stalls is followed: the clicks stall with it', () => {
+    vi.useFakeTimers();
+    const start = performance.now();
+    const stalled = () => (performance.now() - start > 5000 ? 0.4 : 0);
+    const metronome = new Metronome({
+      get currentTime() { return (performance.now() - start) / 1000 - stalled(); },
+      outputLatency: 0, click: () => {}, stopClicks: () => {},
+    });
+    metronome.start(120, FOUR_FOUR, true);
+    vi.advanceTimersByTime(10000);
+    expect(metronome.positionAt(start + 2300)).toBeCloseTo(0, 6);
+    expect(metronome.positionAt(start + 8700)).toBeCloseTo(6, 6);
   });
 });

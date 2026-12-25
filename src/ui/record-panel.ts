@@ -49,21 +49,22 @@ export class RecordPanel {
   get open() { return this.root.style.display !== 'none'; }
   set open(open: boolean) { this.root.style.display = open ? '' : 'none'; }
 
-  // What is played, at times given by performance.now().
+  // What is played, at times given by performance.now(). They are set against
+  // the metronome at the end, when its clock is known best.
   noteOn(keyIndex: number, velocity: number, at: number) {
-    this.recorder?.noteOn(keyIndex, velocity, this.metronome.positionAt(at));
+    this.recorder?.noteOn(keyIndex, velocity, at / 1000);
   }
 
   noteOff(keyIndex: number, at: number) {
-    this.recorder?.noteOff(keyIndex, this.metronome.positionAt(at));
+    this.recorder?.noteOff(keyIndex, at / 1000);
   }
 
   strike(keyIndex: number, velocity: number, duration: number, at: number) {
-    this.recorder?.strike(keyIndex, velocity, this.metronome.positionAt(at), duration);
+    this.recorder?.strike(keyIndex, velocity, at / 1000, duration);
   }
 
   pedal(down: boolean, at: number) {
-    this.recorder?.pedal(down, this.metronome.positionAt(at));
+    this.recorder?.pedal(down, at / 1000);
   }
 
   /** To be called from a click: browsers only let a page start audio then. */
@@ -93,7 +94,6 @@ export class RecordPanel {
   stop() {
     if (!this.active) return;
     const recorder = this.recorder;
-    const end = recorder ? this.metronome.positionAt(performance.now()) : 0;
     this.metronome.stop();
     clearInterval(this.display);
     this.recorder = null;
@@ -101,7 +101,8 @@ export class RecordPanel {
     this.element('#sp-rec-position').textContent = '';
 
     if (recorder) {
-      const recording = recorder.finish(end, this.bpm, parseTime(this.time));
+      const recording = recorder.finish(performance.now() / 1000, this.bpm, parseTime(this.time),
+                                        time => this.metronome.positionAt(time * 1000));
       const now = new Date();
       const two = (n: number) => String(n).padStart(2, '0');
       const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
